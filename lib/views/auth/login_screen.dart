@@ -3,7 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../theme/app_theme.dart';
-import '../main_navigation_screen.dart';
+import '../auth_destination_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -22,6 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isLoading = false;
   bool _obscurePassword = true;
+  bool _isSendingReset = false;
 
   @override
   void dispose() {
@@ -30,9 +31,12 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  Future<void> _login() async {
-    if (!_formKey.currentState!.validate()) return;
+  // EMAIL AND PASSWORD LOGIN
 
+  Future<void> _login() async {
+    if (_isLoading || !_formKey.currentState!.validate()) return;
+
+    FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
 
     try {
@@ -44,15 +48,17 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
 
       if (user == null) {
-        _showMessage(_authController.errorMessage ?? 'Login failed.');
+        final error = _authController.errorMessage ?? 'Login failed.';
+
+        if (_isEmailNotVerifiedError(error)) {
+          await _showEmailNotVerifiedDialog();
+        } else {
+          _showMessage(error, isError: true);
+        }
         return;
       }
 
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
-        (route) => false,
-      );
+      _navigateToDestination();
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -60,27 +66,12 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _forgotPassword() async {
-    final email = _emailController.text.trim();
-
-    if (email.isEmpty || !email.contains('@')) {
-      _showMessage('Enter your email address first.');
-      return;
-    }
-
-    try {
-      await _authController.forgotPassword(email);
-
-      if (!mounted) return;
-      _showMessage('Password reset email sent. Check your inbox.');
-    } on FirebaseAuthException catch (e) {
-      _showMessage(e.message ?? 'Unable to send reset email.');
-    } catch (e) {
-      _showMessage('Something went wrong.');
-    }
-  }
+  // GOOGLE SIGN-IN
 
   Future<void> _googleSignIn() async {
+    if (_isLoading) return;
+
+    FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
 
     try {
@@ -92,17 +83,13 @@ class _LoginScreenState extends State<LoginScreen> {
         final error = _authController.errorMessage;
 
         if (error != null) {
-          _showMessage(error);
+          _showMessage(error, isError: true);
         }
 
         return;
       }
 
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
-        (route) => false,
-      );
+      _navigateToDestination();
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -110,22 +97,167 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _showMessage(String message) {
-    if (!mounted) return;
+  // COMMON NAVIGATION
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.surfaceLight,
-      ),
+  void _navigateToDestination() {
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const AuthDestinationScreen()),
+      (route) => false,
     );
   }
 
+  // FORGOT PASSWORD
+
+  Future<void> _forgotPassword() async {
+    if (_isSendingReset) return;
+
+    final email = _emailController.text.trim();
+
+    if (email.isEmpty ||
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      _showMessage('Enter a valid email address first.', isError: true);
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() => _isSendingReset = true);
+
+    try {
+      final success = await _authController.forgotPassword(email);
+
+      if (!mounted) return;
+
+      if (success) {
+        _showMessage('Password reset email sent. Check your inbox.');
+      } else {
+        _showMessage(
+          _authController.errorMessage ?? 'Unable to send reset email.',
+          isError: true,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      _showMessage(e.message ?? 'Unable to send reset email.', isError: true);
+    } catch (e) {
+      _showMessage('Something went wrong.', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() => _isSendingReset = false);
+      }
+    }
+  }
+
+  // EMAIL VERIFICATION
+
+  bool _isEmailNotVerifiedError(String message) {
+    final normalizedMessage = message.toLowerCase().replaceAll('_', '-');
+
+    return normalizedMessage.contains('email-not-verified') ||
+        normalizedMessage.contains('email not verified') ||
+        normalizedMessage.contains('verify your email') ||
+        normalizedMessage.contains('email verification');
+  }
+
+  Future<void> _showEmailNotVerifiedDialog() async {
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          icon: const Icon(
+            Icons.mark_email_unread_outlined,
+            color: AppColors.primary,
+            size: 38,
+          ),
+          title: const Text(
+            'Email Not Verified',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 19,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          content: const Text(
+            'Please verify your email address before logging in. '
+            'Check your inbox or spam folder for the verification email.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 13,
+              height: 1.5,
+            ),
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('GOT IT'),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  // ALERT MESSAGES
+
+  void _showMessage(String message, {bool isError = false}) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: isError
+              ? const Color(0xFFD93636)
+              : AppColors.primary,
+          elevation: 8,
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          duration: const Duration(seconds: 3),
+          content: Row(
+            children: [
+              Icon(
+                isError
+                    ? Icons.error_outline_rounded
+                    : Icons.check_circle_outline_rounded,
+                color: isError ? Colors.white : const Color(0xFF101114),
+                size: 22,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    color: isError ? Colors.white : const Color(0xFF101114),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+  }
+
+  // BUILD UI
+
   @override
   Widget build(BuildContext context) {
-    final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
-
     return Scaffold(
       backgroundColor: const Color(0xFF0B0C0E),
       resizeToAvoidBottomInset: true,
@@ -133,9 +265,7 @@ class _LoginScreenState extends State<LoginScreen> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             return SingleChildScrollView(
-              physics: keyboardOpen
-                  ? const ClampingScrollPhysics()
-                  : const NeverScrollableScrollPhysics(),
+              physics: const ClampingScrollPhysics(),
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
                 child: Padding(
@@ -146,32 +276,31 @@ class _LoginScreenState extends State<LoginScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (!keyboardOpen) ...[
-                          const Center(
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: 'SHOP',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w300,
-                                    ),
+                        const Center(
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: 'SHOP',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w300,
                                   ),
-                                  TextSpan(
-                                    text: 'X',
-                                    style: TextStyle(
-                                      color: AppColors.primary,
-                                      fontWeight: FontWeight.w900,
-                                    ),
+                                ),
+                                TextSpan(
+                                  text: 'X',
+                                  style: TextStyle(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w900,
                                   ),
-                                ],
-                              ),
-                              style: TextStyle(fontSize: 27, letterSpacing: 6),
+                                ),
+                              ],
                             ),
+                            style: TextStyle(fontSize: 27, letterSpacing: 6),
                           ),
-                          const SizedBox(height: 30),
-                        ],
+                        ),
+
+                        const SizedBox(height: 30),
 
                         const Text(
                           'WELCOME BACK',
@@ -213,6 +342,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         TextFormField(
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          autocorrect: false,
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 14,
@@ -226,7 +357,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               return 'Email is required';
                             }
 
-                            if (!RegExp(r'^[^@]+@[^@]+\.[^@]+$')
+                            if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
                                 .hasMatch(value.trim())) {
                               return 'Enter a valid email address';
                             }
@@ -243,6 +374,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         TextFormField(
                           controller: _passwordController,
                           obscureText: _obscurePassword,
+                          textInputAction: TextInputAction.done,
+                          onFieldSubmitted: (_) => _login(),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 14,
@@ -279,14 +412,23 @@ class _LoginScreenState extends State<LoginScreen> {
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
-                            onPressed: _forgotPassword,
-                            child: const Text(
-                              'Forgot Password?',
-                              style: TextStyle(
-                                color: AppColors.primary,
-                                fontSize: 12,
-                              ),
-                            ),
+                            onPressed: _isSendingReset ? null : _forgotPassword,
+                            child: _isSendingReset
+                                ? const SizedBox(
+                                    height: 16,
+                                    width: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.primary,
+                                    ),
+                                  )
+                                : const Text(
+                                    'Forgot Password?',
+                                    style: TextStyle(
+                                      color: AppColors.primary,
+                                      fontSize: 12,
+                                    ),
+                                  ),
                           ),
                         ),
 
@@ -318,14 +460,16 @@ class _LoginScreenState extends State<LoginScreen> {
 
                         Center(
                           child: GestureDetector(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => const RegisterScreen(),
-                                ),
-                              );
-                            },
+                            onTap: _isLoading
+                                ? null
+                                : () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const RegisterScreen(),
+                                      ),
+                                    );
+                                  },
                             child: const Text.rich(
                               TextSpan(
                                 children: [
@@ -350,71 +494,71 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
 
-                        if (!keyboardOpen) ...[
-                          const SizedBox(height: 18),
+                        const SizedBox(height: 18),
 
-                          const Row(
-                            children: [
-                              Expanded(
-                                child: Divider(color: AppColors.surfaceLight),
-                              ),
-                              Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 12),
-                                child: Text(
-                                  'OR CONTINUE WITH',
-                                  style: TextStyle(
-                                    color: AppColors.textSecondary,
-                                    fontSize: 9,
-                                    letterSpacing: 1.3,
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: Divider(color: AppColors.surfaceLight),
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 14),
-
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: OutlinedButton(
-                              onPressed: _isLoading ? null : _googleSignIn,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.textPrimary,
-                                side: const BorderSide(
-                                  color: AppColors.surfaceLight,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(15),
-                                ),
-                              ),
-                              child: const Text(
-                                'G   CONTINUE WITH GOOGLE',
+                        const Row(
+                          children: [
+                            Expanded(
+                              child: Divider(color: AppColors.surfaceLight),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 12),
+                              child: Text(
+                                'OR CONTINUE WITH',
                                 style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1,
-                                  fontSize: 11,
+                                  color: AppColors.textSecondary,
+                                  fontSize: 9,
+                                  letterSpacing: 1.3,
                                 ),
                               ),
                             ),
-                          ),
+                            Expanded(
+                              child: Divider(color: AppColors.surfaceLight),
+                            ),
+                          ],
+                        ),
 
-                          const SizedBox(height: 18),
+                        const SizedBox(height: 14),
 
-                          const Center(
-                            child: Text(
-                              'THE ART OF EVERYDAY STYLE',
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: OutlinedButton(
+                            onPressed: _isLoading ? null : _googleSignIn,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.textPrimary,
+                              side: const BorderSide(
+                                color: AppColors.surfaceLight,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(15),
+                              ),
+                            ),
+                            child: const Text(
+                              'G   CONTINUE WITH GOOGLE',
                               style: TextStyle(
-                                color: Color(0xFF66666A),
-                                fontSize: 9,
-                                letterSpacing: 2,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 1,
+                                fontSize: 11,
                               ),
                             ),
                           ),
-                        ],
+                        ),
+
+                        const SizedBox(height: 18),
+
+                        const Center(
+                          child: Text(
+                            'THE ART OF EVERYDAY STYLE',
+                            style: TextStyle(
+                              color: Color(0xFF66666A),
+                              fontSize: 9,
+                              letterSpacing: 2,
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 20),
                       ],
                     ),
                   ),

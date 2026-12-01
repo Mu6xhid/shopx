@@ -29,4 +29,19 @@ class ProductModel {
       rating: (json['rating']['rate'] as num).toDouble(),
     );
   }
+
+  // Convert product into JSON so it can be saved locally.
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'title': title,
+      'price': price,
+      'description': description,
+      'category': category,
+      'image': image,
+      'rating': {
+        'rate': rating,
+      },
+    };
+  }
 }

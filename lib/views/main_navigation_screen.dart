@@ -4,12 +4,12 @@ import '../theme/app_theme.dart';
 import 'home/home_screen.dart';
 import 'categories/categories_screen.dart';
 import 'wishlist/wishlist_screen.dart';
+import 'orders/orders_screen.dart';
 import 'profile/profile_screen.dart';
 
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
 
-  // Shared navigation state.
   static final ValueNotifier<int> selectedTab = ValueNotifier<int>(0);
 
   @override
@@ -20,9 +20,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _selectedIndex = 0;
 
   late final List<Widget> _screens = [
-    HomeScreen(),
+    const HomeScreen(),
     const CategoriesScreen(),
     const WishlistScreen(),
+    const OrdersScreen(),
     const ProfileScreen(),
   ];
 
@@ -30,14 +31,22 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     Icons.home_rounded,
     Icons.grid_view_rounded,
     Icons.favorite_rounded,
+    Icons.receipt_long_rounded,
     Icons.person_rounded,
   ];
 
-  final List<String> _labels = ['Home', 'Explore', 'Wishlist', 'Profile'];
+  final List<String> _labels = [
+    'Home',
+    'Explore',
+    'Wishlist',
+    'Orders',
+    'Profile',
+  ];
 
   @override
   void initState() {
     super.initState();
+
     MainNavigationScreen.selectedTab.addListener(_onTabChanged);
     _selectedIndex = MainNavigationScreen.selectedTab.value;
   }
@@ -60,9 +69,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-
       body: IndexedStack(index: _selectedIndex, children: _screens),
-
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
           color: AppColors.surface,
@@ -82,11 +89,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             selectedIndex: _selectedIndex,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
             indicatorColor: AppColors.primary.withValues(alpha: 0.13),
-
             onDestinationSelected: (index) {
               MainNavigationScreen.selectedTab.value = index;
             },
-
             destinations: List.generate(
               _icons.length,
               (index) => NavigationDestination(

@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import '../../controllers/cart_controller.dart';
 import '../../models/cart_item_model.dart';
+import '../../models/address_model.dart';
+import '../checkout/address_screen.dart';
+import '../checkout/checkout_screen.dart';
 
 class CartScreen extends StatefulWidget {
   const CartScreen({super.key});
@@ -534,15 +537,32 @@ class _OrderSummary extends StatelessWidget {
 
             const SizedBox(height: 20),
 
-            // Checkout is not implemented yet.
+            // Navigate to Address Screen
             SizedBox(
               width: double.infinity,
               height: 55,
               child: ElevatedButton(
-                onPressed: null,
+                onPressed: () async {
+                  final selectedAddress = await Navigator.push<AddressModel>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const AddressScreen(),
+                    ),
+                  );
+
+                  if (!context.mounted || selectedAddress == null) {
+                    return;
+                  }
+
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          CheckoutScreen(selectedAddress: selectedAddress),
+                    ),
+                  );
+                },
                 style: ElevatedButton.styleFrom(
-                  disabledBackgroundColor: AppColors.surfaceLight,
-                  disabledForegroundColor: AppColors.textSecondary,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(15),
@@ -551,9 +571,9 @@ class _OrderSummary extends StatelessWidget {
                 child: const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text('CHECKOUT COMING SOON'),
+                    Text('PROCEED TO CHECKOUT'),
                     SizedBox(width: 10),
-                    Icon(Icons.lock_outline, size: 17),
+                    Icon(Icons.arrow_forward, size: 17),
                   ],
                 ),
               ),
